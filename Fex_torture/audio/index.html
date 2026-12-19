@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+          <meta charset="utf-8">
+
+<script>
+const audio = new AudioContext()
+const sounds = new Map()
+
+const wav = fetch('fex.wav')
+    .then(r => r.arrayBuffer())
+    .then(b => audio.decodeAudioData(b))
+
+window.addEventListener('message', async e => {
+    const d = e.data
+    if (!d || !Number.isInteger(d.id)) return
+
+    let sound = sounds.get(d.id)
+
+    if (d.stop) {
+        if (!sound) return
+        sounds.delete(d.id)
+        if (sound.playing) sound.source.stop()
+        return
+    }
+
+    if (!sound) {
+        sound = {
+            source: audio.createBufferSource(),
+            gain: audio.createGain(),
+            pan: audio.createStereoPanner()
+        }
+
+        sounds.set(d.id, sound)
+
+        sound.source.connect(sound.pan)
+        sound.pan.connect(sound.gain)
+        sound.gain.connect(audio.destination)
+
+        sound.source.onended = () => {
+            if (sounds.get(d.id) === sound)
+                sounds.delete(d.id)
+        }
+
+        Promise.all([wav, audio.resume()]).then(([buffer]) => {
+            if (sounds.get(d.id) !== sound) return
+
+            sound.source.buffer = buffer
+            sound.source.start(0, sound.time)
+            sound.playing = true
+        })
+    }
+
+    sound.time = d.elapsed / 1000
+
+    const now = audio.currentTime
+    const pan = Math.max(-1, Math.min(1, d.pan))
+
+    sound.gain.gain.setTargetAtTime(d.gain * 0.7, now, 0.015)
+    sound.pan.pan.setTargetAtTime(pan, now, 0.02)
+})
+</script>
+</html>
